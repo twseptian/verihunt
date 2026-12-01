@@ -6,37 +6,33 @@ Web Pentest project.
 
 ## Screenshots
 
-Settings and provider configuration:
+Settings with the compact provider panels:
 
-![VeriHunt settings](docs/screenshots/01.verihunt-settings.png)
+![VeriHunt settings](docs/screenshots/01-verihunt-settings.png)
 
-Provider, harness and model selection:
+Results tab with findings, advisory and AI Assistant:
 
-![VeriHunt settings harness and model](docs/screenshots/02.verihunt-settings-harness-model.png)
+![VeriHunt results](docs/screenshots/02-verihunt-results.png)
 
-Analyze a request with AI:
+AI Hunt candidate heuristics:
 
-![Analyze request](docs/screenshots/03.verihunt-analyze-request.png)
+![VeriHunt AI Hunt](docs/screenshots/03-verihunt-ai-hunt.png)
 
-Analysis result with confidence and evidence:
+Security posture dashboard:
 
-![Analyze result](docs/screenshots/04.verihunt-analyze-result.png)
+![VeriHunt dashboard](docs/screenshots/04-verihunt-dashboard.png)
 
-AI Hunt heuristic results:
+About tab with the full feature reference:
 
-![AI Hunt result](docs/screenshots/05.verihunt-ai-hunt-result.png)
+![VeriHunt about](docs/screenshots/05-verihunt-about.png)
 
-AI Hunt discovery and triage:
+Analysis result with the Anchor check, self-verify note and AI guidance:
 
-![AI Hunt discover result](docs/screenshots/07.verihunt-ai-hunt-discover-result.png)
+![VeriHunt results analysis](docs/screenshots/06-verihunt-results-analysis.png)
 
-AI Assistant chat on the selected request:
+AI Hunt candidates with evidence, methodology and likelihood:
 
-![Chat with AI](docs/screenshots/08.verihunt-chat-with-AI.png)
-
-Dashboard of findings:
-
-![Dashboard result](docs/screenshots/09.verihunt-dashboard-result.png)
+![VeriHunt AI Hunt candidates](docs/screenshots/07-verihunt-ai-hunt-candidates.png)
 
 ## Features
 
@@ -85,10 +81,9 @@ and session token counts.
 
 ### Providers and theme
 
-14 provider entries (Anthropic, OpenAI, OpenRouter, Gemini, Ollama, DeepSeek,
-Kimi, Mistral, Groq, xAI, OpenCode Zen, Z.AI, Z.AI Coding Plan, Custom
-OpenAI-compatible). Per-provider tuning, *Test & Detect Models*, Auto /
-Light / Dark theme.
+8 provider entries (Anthropic, OpenAI, OpenRouter, Gemini, Ollama, Z.AI,
+Z.AI Coding Plan, Custom OpenAI-compatible). Per-provider tuning,
+*Test & Detect Models*, Auto / Light / Dark theme.
 
 In-app **About** has the longer reference.
 
@@ -101,17 +96,23 @@ In-app **About** has the longer reference.
 | OpenRouter | Any catalog model (free and paid) |
 | Gemini | gemini-flash-latest (rec), 3.x / 2.5 family |
 | Ollama | Local or Ollama Cloud; optional API key |
-| DeepSeek | deepseek-chat, deepseek-reasoner |
-| Kimi | kimi-latest (rec), kimi-k3 / k2, moonshot-v1-* |
-| Mistral | mistral-large / medium / small, codestral |
-| Groq | llama-3.3-70b (rec), llama-3.1-8b, gpt-oss-* |
-| xAI (Grok) | grok-4.7 (rec), 4.6 / 4.5 / 4.3 |
-| OpenCode Zen | Gateway models |
 | Z.AI (GLM) | glm-5.3 (rec), 5.3-flash / 5.2 / 5.1 / 4.7 |
 | Z.AI Coding Plan | Same GLM models on the coding endpoint |
 | Custom | Any OpenAI-compatible base URL + model |
 
 Defaults are editable; *Test & Detect Models* pulls the live list.
+
+Dedicated tabs for DeepSeek, Kimi, Mistral, Groq, xAI and OpenCode Zen were
+folded into **Custom** in v1.9.1 (same wire protocol). Endpoint reference:
+
+| Provider | Base URL | Default model |
+| --- | --- | --- |
+| DeepSeek | https://api.deepseek.com | deepseek-chat |
+| Kimi (Moonshot) | https://api.moonshot.ai/v1 | kimi-latest |
+| Mistral | https://api.mistral.ai/v1 | mistral-large-latest |
+| Groq | https://api.groq.com/openai/v1 | llama-3.3-70b-versatile |
+| xAI (Grok) | https://api.x.ai/v1 | grok-4.7 |
+| OpenCode Zen | https://opencode.ai/zen/v1 | gateway |
 
 ## Installation
 

@@ -48,7 +48,7 @@ from ui import UI
 from scanner import Scanner
 
 EXTENSION_NAME = "VeriHunt"
-EXTENSION_VERSION = "1.9.0"
+EXTENSION_VERSION = "1.9.1"
 
 
 class BurpExtender(IBurpExtender, IContextMenuFactory, ITab, IHttpListener):

@@ -99,35 +99,24 @@ def _oai_content_or_diag(provider_label, choices):
 
 # ── OpenAI-compatible providers ─────────────────────────────────────────────────
 #
-# DeepSeek, Kimi/Moonshot, Mistral, Groq and xAI all speak the OpenAI
-# chat-completions protocol, so they share one code path — only the base URL,
-# default model and sign-up link differ. Kept as an ordered list of tuples (NOT
-# a dict) because Jython 2.7 dicts don't preserve insertion order and the UI
-# renders these tabs in this order.
+# These vendors all speak the OpenAI chat-completions protocol, so they share
+# one code path — only the base URL, default model and sign-up link differ.
+# Kept as an ordered list of tuples (NOT a dict) because Jython 2.7 dicts don't
+# preserve insertion order and the UI renders these tabs in this order.
+#
+# Trimmed in v1.9.1: DeepSeek, Kimi/Moonshot, Mistral, Groq, xAI and OpenCode
+# Zen tabs were folded into the Custom entry — they speak the same protocol,
+# so Custom (Base URL + Model + Key) covers them. Endpoint reference for the
+# folded providers:
+#   DeepSeek      https://api.deepseek.com            deepseek-chat
+#   Kimi/Moonshot https://api.moonshot.ai/v1          kimi-latest
+#   Mistral       https://api.mistral.ai/v1           mistral-large-latest
+#   Groq          https://api.groq.com/openai/v1      llama-3.3-70b-versatile
+#   xAI (Grok)    https://api.x.ai/v1                 grok-4.7
+#   OpenCode Zen  https://opencode.ai/zen/v1          gateway
 #
 # Each entry: (label, base_url, default_model, key_url, model_hint)
-# Model fields are free text: these vendors rotate model IDs often, so a fixed
-# dropdown would go stale — the default is a documented, long-lived ID.
 OAI_COMPAT_PROVIDERS = [
-    ("DeepSeek", "https://api.deepseek.com", "deepseek-chat",
-     "platform.deepseek.com",
-     "deepseek-chat (V-series, general)  |  deepseek-reasoner (reasoning / chain-of-thought)"),
-    ("Kimi (Moonshot)", "https://api.moonshot.ai/v1", "kimi-latest",
-     "platform.moonshot.ai",
-     "kimi-latest  |  kimi-k3  |  kimi-k2.6  |  moonshot-v1-8k / -32k / -128k"),
-    ("Mistral", "https://api.mistral.ai/v1", "mistral-large-latest",
-     "console.mistral.ai",
-     "mistral-large-latest (Large 4)  |  mistral-medium-latest  |  mistral-small-latest  |  codestral-latest"),
-    ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile",
-     "console.groq.com/keys",
-     "llama-3.3-70b-versatile  |  llama-3.1-8b-instant  |  openai/gpt-oss-120b  |  openai/gpt-oss-20b"),
-    ("xAI (Grok)", "https://api.x.ai/v1", "grok-4.7",
-     "console.x.ai",
-     "grok-4.7 (latest)  |  grok-4.6  |  grok-4.5  |  grok-4.3  (see console.x.ai/models)"),
-    # OpenCode Zen — a hosted model gateway. OpenAI-compatible at /zen/v1.
-    ("OpenCode Zen", "https://opencode.ai/zen/v1", "claude-sonnet-5",
-     "opencode.ai/zen",
-     "Pick a model from opencode.ai/zen (e.g. claude-sonnet-5, gpt-5.1, kimi-k3)"),
     # Z.AI — Zhipu's international platform; OpenAI-compatible at /api/paas/v4.
     # Standard pay-as-you-go API keys live here. GLM Coding Plan keys are ONLY
     # valid on the coding endpoint -> dedicated "Z.AI Coding Plan (GLM)" entry.
@@ -139,11 +128,11 @@ OAI_COMPAT_PROVIDERS = [
     ("Z.AI Coding Plan (GLM)", "https://api.z.ai/api/coding/paas/v4", "glm-5.3",
      "z.ai (Coding Plan)",
      "GLM Coding Plan key ONLY (Personal/Pro plan). glm-5.3  |  glm-5.2  |  glm-5.1  |  glm-4.7"),
-    # Custom — any internal/OpenAI-compatible gateway (LiteLLM, Azure OpenAI-
-    # compatible surface, private proxy). Base URL must be filled in by the user.
+    # Custom — any OpenAI-compatible endpoint (DeepSeek, Kimi, Mistral, Groq,
+    # xAI, OpenCode Zen, LiteLLM, Azure OpenAI-compatible, private proxy).
+    # Base URL + Model must be filled in by the user.
     ("Custom (OpenAI-compatible)", "", "", "your LLM gateway",
-     "Enterprise gateway (LiteLLM, Azure OpenAI-compatible, private proxy). "
-     "Set Base URL + Model, then Test Connection."),
+     "Any OpenAI-compatible endpoint. Set Base URL + Model, then Test Connection."),
 ]
 
 # label -> (base_url, default_model) for O(1) dispatch lookup
@@ -151,6 +140,8 @@ OAI_COMPAT_MAP = dict((p[0], (p[1], p[2])) for p in OAI_COMPAT_PROVIDERS)
 
 # Stable settings-key prefix per provider. Explicit (not derived from the label)
 # so a future label tweak can't silently orphan a user's saved key.
+# (Providers folded into Custom in v1.9.1 keep their old prefixes here so a
+# stored key from an earlier version still resolves instead of erroring.)
 OAI_COMPAT_KEYS = {
     "DeepSeek":        "deepseek",
     "Kimi (Moonshot)": "kimi",
@@ -498,6 +489,46 @@ class APIClient(object):
             return False, "HTTP {0}: {1}".format(status, (detail or body[:80])[:80])
         except Exception as e:
             return False, str(e)[:120]
+
+    def list_openai_compatible_models(self, provider_label, base_url, api_key):
+        """GET {base}/models (OpenAI-compatible listing). Returns
+        (ok, models_list_or_message). Works for Z.AI, DeepSeek, Kimi, Groq,
+        Mistral, xAI, OpenRouter, OpenCode Zen and most OpenAI-compatible
+        gateways; endpoints without a /models route return a clear message."""
+        if not (base_url or "").strip():
+            return False, "No Base URL set"
+        root = (base_url or "").rstrip("/")
+        if re.search(r"/v\d+$", root):
+            url = root + "/models"
+        else:
+            url = root + "/v1/models"
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = "Bearer {0}".format(api_key)
+        try:
+            status, body = _http_get(url, headers, timeout_ms=15000)
+        except Exception as e:
+            return False, str(e)[:120]
+        if status == 401:
+            return False, "Invalid API key (401)"
+        if status == 404:
+            return False, "No /models route on this endpoint - type the model ID manually"
+        if status != 200:
+            return False, "HTTP {0}: {1}".format(status, body[:80])
+        try:
+            data = json.loads(body)
+        except Exception:
+            return False, "Non-JSON response from /models"
+        items = data.get("data") or data.get("models") or []
+        ids = []
+        for it in items:
+            mid = (it.get("id") or it.get("name") or it.get("model")) if isinstance(it, dict) else None
+            if mid:
+                ids.append(str(mid))
+        ids = sorted(set(ids))
+        if not ids:
+            return False, "No models listed by this endpoint"
+        return True, ids
 
     # ── OpenRouter ─────────────────────────────────────────────────────────────
 

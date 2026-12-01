@@ -79,6 +79,68 @@ class Scanner(object):
 
     # ── Self-verification (second AI pass) ─────────────────────────────────────
 
+    def _anchor_findings(self, issues, resp_text):
+        """Deterministic anti-hallucination anchor (no API call). Every evidence
+        claim the AI cites must literally appear in the actual HTTP response.
+        Findings whose cited evidence is absent from the response are downgraded
+        to Tentative and annotated; findings with at least one verified claim
+        are annotated as anchored. Pure string math - never drops findings."""
+        def _norm(s):
+            return re.sub(r"\s+", " ", s or "").strip().lower()
+        resp_norm = _norm(resp_text)
+        if not resp_norm:
+            return
+        for iss in issues:
+            if iss.getSeverity() == "Information":
+                continue
+            try:
+                detail = iss.getDetailMarkdown() or u""
+            except Exception:
+                continue
+            if "Anchor check" in detail:
+                continue   # already analyzed - do not double-annotate
+            claims = re.findall(r"`([^`]{8,240})`", detail)
+            ev_m = re.search(r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?evidence(?:\*\*)?\s*[:\-]?\s*(.+)$",
+                             detail)
+            if ev_m:
+                claims.append(ev_m.group(1))
+            checked = 0
+            verified = 0
+            hallucinated = []
+            for c in claims:
+                cn = _norm(c)
+                # suggestion/guidance lines are not evidence - skip them
+                if re.search(r"\b(try|test with|payload|next step|recommend|should|"
+                             r"verify|consider|monitor)\b", cn):
+                    continue
+                if len(cn) < 12:
+                    continue
+                checked += 1
+                if cn in resp_norm:
+                    verified += 1
+                else:
+                    hallucinated.append(c[:80])
+            if checked == 0:
+                continue
+            try:
+                nm = iss.getIssueName()
+            except Exception:
+                nm = ""
+            if hallucinated and verified == 0:
+                iss.set_confidence(u"Tentative")
+                if not nm.lower().startswith("potential"):
+                    iss.set_name(u"Potential " + nm)
+                iss.append_detail(
+                    u"\n\n> **Anchor check:** none of the {0} cited evidence "
+                    u"string(s) appear in the actual HTTP response - the claim is "
+                    u"unanchored.".format(checked))
+                self._log(u"Anchor: unanchored claim [{0}] {1} ({2} cite(s) absent)".format(
+                    iss.getSeverity(), nm[:60], checked))
+            elif verified > 0:
+                iss.append_detail(
+                    u"\n\n> **Anchor check:** {0}/{1} cited evidence string(s) verified "
+                    u"present in the HTTP response.".format(verified, checked))
+
     def _verify_findings(self, issues, response_bytes, provider, settings, max_tokens):
         """Judge each actionable finding ONLY on the response evidence.
           CONFIRMED      -> keep, annotate.
@@ -427,6 +489,16 @@ class Scanner(object):
                 url          = request_info.getUrl(),
                 http_messages= [marked_message],
             )
+
+            # Deterministic evidence anchoring first (no API call): every cited
+            # evidence string must literally exist in the response.
+            try:
+                if issues:
+                    self._anchor_findings(
+                        issues,
+                        self._helpers.bytesToString(response_bytes) if response_bytes else u"")
+            except Exception as ae:
+                self._log("Anchor check skipped (error): {0}".format(str(ae)))
 
             # Optional second pass: judge each finding against the actual response
             # evidence — unproven findings are downgraded to "Potential" and refuted

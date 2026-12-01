@@ -10,7 +10,7 @@ from javax.swing import (
     JScrollPane, JButton, JSplitPane, JList, DefaultListModel, JEditorPane,
     JTabbedPane, BorderFactory, JMenuItem, JPopupMenu, JFileChooser, Timer,
     DefaultListCellRenderer, BoxLayout, SwingUtilities, JTable, ListSelectionModel,
-    Scrollable,
+    Scrollable, DefaultComboBoxModel,
 )
 from javax.swing.table import DefaultTableModel, DefaultTableCellRenderer
 from javax.swing.text.html import HTMLEditorKit, StyleSheet
@@ -625,7 +625,7 @@ class UI(object):
         prompt_panel = JPanel(BorderLayout(4, 4))
         prompt_panel.setBorder(BorderFactory.createTitledBorder("User Prompt Template"))
         prompt_panel.setMinimumSize(Dimension(0, 60))
-        self._prompt_area = JTextArea(DEFAULT_USER_PROMPT_TEMPLATE, 12, 60)
+        self._prompt_area = JTextArea(DEFAULT_USER_PROMPT_TEMPLATE, 9, 60)
         self._prompt_area.setFont(Font("Monospaced", Font.PLAIN, 11))
         self._prompt_area.setLineWrap(True)
         self._prompt_area.setWrapStyleWord(True)
@@ -638,7 +638,7 @@ class UI(object):
         sys_panel = JPanel(BorderLayout(4, 4))
         sys_panel.setBorder(BorderFactory.createTitledBorder("System Prompt (read-only)"))
         sys_panel.setMinimumSize(Dimension(0, 60))
-        sys_area = JTextArea(SYSTEM_PROMPT, 5, 60)
+        sys_area = JTextArea(SYSTEM_PROMPT, 4, 60)
         sys_area.setFont(Font("Monospaced", Font.PLAIN, 10))
         sys_area.setLineWrap(True)
         sys_area.setWrapStyleWord(True)
@@ -784,33 +784,24 @@ class UI(object):
 
     def _build_openrouter(self):
         p = JPanel(BorderLayout(4, 2))
-        p.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8))
-        rows = JPanel(GridLayout(0, 1, 2, 2))
-        self._or_key   = JPasswordField(40)
-        self._or_model = JTextField("anthropic/claude-sonnet-5.5", 40)
+        p.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 6))
+        rows = JPanel(GridLayout(0, 1, 2, 1))
+        self._or_key   = JPasswordField(30)
+        self._or_model = JTextField("anthropic/claude-sonnet-5.5", 30)
         self._or_status = self._conn_status_lbl()
         _client = self._api_client
         _key_f  = self._or_key
         _mdl_f  = self._or_model
         def _or_test():
             return _client.test_openrouter(_key_f.getText(), _mdl_f.getText())
-        rows.add(self._row_panel(JLabel("API Key:  "), self._or_key, self._clear_key_btn(self._or_key, "or_key")))
-        rows.add(self._row_panel(JLabel("Model ID: "), self._or_model))
+        rows.add(self._row_panel(JLabel("Key:"), self._or_key, self._clear_key_btn(self._or_key, "or_key")))
+        rows.add(self._row_panel(JLabel("Model:"), self._or_model))
         rows.add(self._row_panel(self._test_conn_btn(self._or_status, _or_test), self._or_status))
 
-        fast_lbl = JLabel(u"Free: append ':free' to many models, e.g. meta-llama/llama-3.3-70b-instruct:free  \u2022  see openrouter.ai/models")
-        fast_lbl.setFont(fast_lbl.getFont().deriveFont(Font.PLAIN, 11.0))
-        rows.add(fast_lbl)
-
-        paid_lbl = JLabel(u"Paid: anthropic/claude-sonnet-5  \u2022  openai/gpt-5.1  \u2022  google/gemini-2.5-pro  \u2022  x-ai/grok-4.6")
-        paid_lbl.setFont(paid_lbl.getFont().deriveFont(Font.PLAIN, 11.0))
-        rows.add(paid_lbl)
-
+        hint = JLabel(u"Free: append ':free' (llama-3.3-70b-instruct:free)  \u2022  Paid: claude-sonnet-5, gpt-5.1, gemini-2.5-pro, grok-4.6  \u2022  Free tiers: Max Tokens <= 2048 (Error 402)")
+        hint.setFont(hint.getFont().deriveFont(Font.PLAIN, 10.5))
+        rows.add(hint)
         rows.add(JLabel("Get key: openrouter.ai/keys   Browse: openrouter.ai/models"))
-        note = JLabel("Note: Free models have token limits. Set Max Tokens <= 2048 to avoid Error 402.")
-        note.setForeground(Color(0xE65100))
-        note.setFont(note.getFont().deriveFont(Font.ITALIC))
-        rows.add(note)
         p.add(rows, BorderLayout.NORTH)
         return p
 
@@ -851,12 +842,12 @@ class UI(object):
         """
         key_prefix = OAI_COMPAT_KEYS.get(label, label.lower())
         p = JPanel(BorderLayout(4, 2))
-        p.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8))
-        rows = JPanel(GridLayout(0, 1, 2, 2))
+        p.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 6))
+        rows = JPanel(GridLayout(0, 1, 2, 1))
 
-        key_field   = JPasswordField(40)
-        model_field = JTextField(default_model, 40)
-        base_field  = JTextField(base_url, 40)
+        key_field   = JPasswordField(30)
+        model_field = JTextField(default_model, 24)
+        base_field  = JTextField(base_url, 24)
         status_lbl  = self._conn_status_lbl()
         self._oai_fields[key_prefix] = (key_field, model_field, status_lbl, base_field)
 
@@ -864,31 +855,74 @@ class UI(object):
         _label  = label
         _base   = base_url
 
+        # Live model list: populated by "Detect Models" (GET /models). Picking an
+        # entry writes the model ID into the field. Detection NEVER overwrites a
+        # model the user already typed or picked (guarded by _detecting flag).
+        models_combo = JComboBox()
+        models_combo.setEnabled(False)
+        models_combo.setMaximumRowCount(28)
+        _detecting = [False]
+
+        def _pick(e):
+            if _detecting[0]:
+                return   # programmatic change during detection - ignore
+            sel = models_combo.getSelectedItem()
+            if sel:
+                model_field.setText(str(sel))
+
+        models_combo.addActionListener(_pick)
+
+        def _detect_models(e):
+            base = base_field.getText().strip() or _base
+            if not base:
+                status_lbl.setText("Fill Base URL first")
+                return
+            ok, res = _client.list_openai_compatible_models(
+                _label, base, key_field.getText())
+            if not ok:
+                status_lbl.setText(str(res)[:90])
+                return
+            _detecting[0] = True
+            try:
+                models_combo.setModel(DefaultComboBoxModel(res))
+                models_combo.setEnabled(True)
+                models_combo.setSelectedIndex(-1)   # no pre-selection: keep the
+                # user's own model choice intact; they pick from the dropdown.
+            finally:
+                _detecting[0] = False
+            status_lbl.setText("{0} models detected - pick one or type your own".format(len(res)))
+            if not model_field.getText().strip() and res:
+                model_field.setText(str(res[0]))
+
         def _test():
-            return _client.test_openai_compatible(
+            ok, msg = _client.test_openai_compatible(
                 _label, base_field.getText().strip() or _base,
                 key_field.getText(), model_field.getText())
+            if ok:
+                _detect_models(None)   # connection OK -> refresh the live model list
+            return ok, msg
 
-        rows.add(self._row_panel(JLabel("API Key:  "), key_field,
+        # compact: tight rows (was 7 stacked rows)
+        rows.add(self._row_panel(JLabel("Key:"), key_field,
                                  self._clear_key_btn(key_field, key_prefix + "_key")))
-        rows.add(self._row_panel(JLabel("Model ID: "), model_field))
-        rows.add(self._row_panel(JLabel("Base URL: "), base_field))
-        rows.add(self._row_panel(self._test_conn_btn(status_lbl, _test), status_lbl))
+        rows.add(self._row_panel(JLabel("Model:"), model_field,
+                                 JLabel("  Base URL:"), base_field))
+        rows.add(self._row_panel(JLabel("Models:"), models_combo))
+        detect_btn = JButton("Detect Models")
+        detect_btn.addActionListener(_detect_models)
+        rows.add(self._row_panel(self._test_conn_btn(status_lbl, _test),
+                                 detect_btn, status_lbl))
 
         hint = JLabel("Models: " + model_hint)
-        hint.setFont(hint.getFont().deriveFont(Font.PLAIN, 11.0))
+        hint.setFont(hint.getFont().deriveFont(Font.PLAIN, 10.5))
         rows.add(hint)
-        ep = "Endpoint (default): {0}".format(base_url) if base_url else \
-             "No default endpoint - enter your gateway's Base URL above."
+        ep_line = "Endpoint (default): {0}".format(base_url) if base_url else \
+            "No default endpoint - enter your gateway's Base URL above."
         if key_url:
-            ep += "   |   Get key: {0}".format(key_url)
-        rows.add(JLabel(ep))
-
-        note = JLabel("OpenAI-compatible. Base URL is editable (internal gateways); "
-                      "set Max Tokens per the model's limit.")
-        note.setFont(note.getFont().deriveFont(Font.ITALIC, 11.0))
-        note.setForeground(Color(0x666666))
-        rows.add(note)
+            ep_line += "   |   Get key: {0}".format(key_url)
+        ep = JLabel(ep_line)
+        ep.setFont(ep.getFont().deriveFont(Font.PLAIN, 10.5))
+        rows.add(ep)
 
         p.add(rows, BorderLayout.NORTH)
         return p
@@ -2729,6 +2763,9 @@ class UI(object):
             "Right-click a request -> VeriHunt -> Analyze with AI. Single, or BATCH:",
             "select many in Proxy history to queue them ('Analyze N requests with AI')",
             "with concurrent workers, live progress, and a Stop button.",
+            "Deterministic Anchor check (no API call): every evidence string the AI",
+            "cites must literally appear in the HTTP response -- unanchored claims are",
+            "downgraded to Potential and annotated, anchored ones marked verified.",
             "Optional Self-verify second pass downgrades unproven findings to 'Potential'",
             "and drops refuted ones (anti-hallucination). Re-analysing the same endpoint no",
             "longer produces duplicate findings -- results are de-duplicated by severity +",
@@ -2806,8 +2843,11 @@ class UI(object):
         ])
 
         _feat("Providers, Models & Theme", [
-            "12 providers (listed below), each with API key, model, base URL, max tokens and",
-            "sampling controls, plus 'Test & Detect Models' to pull the live model list.",
+            "8 provider entries (listed below), each with API key, model, base URL, max",
+            "tokens and sampling controls, plus 'Test & Detect Models' to pull the live",
+            "model list. Six OpenAI-compatible vendors (DeepSeek, Kimi, Mistral, Groq,",
+            "xAI, OpenCode Zen) folded into the Custom entry in v1.9.1 -- same wire",
+            "protocol, endpoints listed under Supported Providers.",
             "Model IDs are current defaults but editable. Theme: Auto / Light / Dark",
             "(top of the Settings tab), applied live across all tabs.",
         ])
@@ -2820,17 +2860,16 @@ class UI(object):
         content.add(_lbl("  OpenRouter  --  400+ models via unified API (free & paid)", _mono))
         content.add(_lbl("  Gemini      --  Google Gemini 3.x / 2.5 (pro, flash, flash-lite)", _mono))
         content.add(_lbl("  Ollama      --  Any local model (qwen, llama, mistral, deepseek)", _mono))
-        content.add(_lbl("  DeepSeek    --  deepseek-chat (V-series), deepseek-reasoner", _mono))
-        content.add(_lbl("  Kimi        --  Moonshot kimi-latest / kimi-k3 / kimi-k2 / moonshot-v1-*", _mono))
-        content.add(_lbl("  Mistral     --  mistral-large / medium / small, codestral", _mono))
-        content.add(_lbl("  Groq        --  llama-3.3-70b, llama-3.1-8b, gpt-oss-120b/20b (very fast)", _mono))
-        content.add(_lbl("  xAI (Grok)  --  grok-4.7 (latest) / 4.6 / 4.5", _mono))
-        content.add(_lbl("  OpenCode Zen--  gateway (claude-sonnet-5, gpt-5.1, kimi-k3, ...)", _mono))
         content.add(_lbl("  Z.AI (GLM)  --  glm-5.3 (flagship) / 5.3-flash / 5.2 / 5.1 / 4.7", _mono))
         content.add(_lbl("  Z.AI Coding Plan --  SAME models; use this entry for GLM Coding", _mono))
         content.add(_lbl("                  Plan keys (endpoint .../api/coding/paas/v4)", _mono))
-        content.add(_lbl("  Custom      --  your OpenAI-compatible gateway (LiteLLM, Azure,", _mono))
-        content.add(_lbl("                  private proxy): set Base URL + Model + key", _mono))
+        content.add(_lbl("  Custom      --  any OpenAI-compatible endpoint: set Base URL +", _mono))
+        content.add(_lbl("                  Model + key (LiteLLM, Azure, private proxy)", _mono))
+        content.add(_lbl("  Folded into Custom in v1.9.1 (same wire protocol -- connect", _sans, _grey, top=4))
+        content.add(_lbl("  via Custom with these endpoints:)", _sans, _grey))
+        content.add(_lbl("  DeepSeek api.deepseek.com | Kimi api.moonshot.ai/v1 | Mistral", _mono, _grey))
+        content.add(_lbl("  api.mistral.ai/v1 | Groq api.groq.com/openai/v1 | xAI api.x.ai/v1", _mono, _grey))
+        content.add(_lbl("  OpenCode Zen opencode.ai/zen/v1", _mono, _grey))
         content.add(_lbl("  Every provider's Base URL is editable -- point VeriHunt at an", _sans, _grey, top=2))
         content.add(_lbl("  internal LLM gateway without code changes. Model IDs move fast --", _sans, _grey))
         content.add(_lbl("  use 'Test & Detect Models' for the live list.", _sans, _grey))

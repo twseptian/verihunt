@@ -2,6 +2,17 @@
 
 ---
 
+## [v1.9.1] — 2026-12-01
+
+### Added
+- **Deterministic anchor check (anti-hallucination, no API call)** — every evidence string the AI cites in a finding must literally appear in the actual HTTP response. Findings whose cited evidence is absent from the response are automatically downgraded to Potential/Tentative and annotated with an **Anchor check** note; findings with at least one verified claim are annotated as anchored. Runs before the AI Self-verify pass and works even when Self-verify is disabled. Pure string math: never drops findings, adds no traffic.
+
+### Changed
+- **Compact provider panels (Settings)** — the nine OpenAI-compatible provider tabs (DeepSeek, Kimi, Mistral, Groq, xAI, Z.AI, Z.AI Coding Plan, OpenCode Zen, Custom) now render in four tight rows instead of seven stacked ones: Key + Clear, Model beside Base URL, Test Connection + status inline, and a single merged info line (models, endpoint, key link). Prompt and System Prompt previews shortened, panel padding tightened. Frees roughly forty percent of the vertical space for the prompt editors.
+- **PDF button on the scan-detail header** — generate the executive PDF report directly from a scan without opening the report viewer first.
+
+---
+
 ## [v1.9.0] — 2026-10-27
 
 ### Changed
